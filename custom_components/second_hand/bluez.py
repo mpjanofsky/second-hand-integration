@@ -18,6 +18,7 @@ import contextlib
 import fcntl
 import logging
 import os
+import re
 import socket
 import struct
 import time
@@ -109,9 +110,10 @@ class RssiNotAllowed(Exception):
 
 
 def _hci_dev_id(adapter: str) -> int:
-    if not adapter.startswith("hci") or not adapter[3:].isdigit():
+    """The adapter is stored as its BlueZ object path ("/org/bluez/hci0"); "hci0" works too."""
+    if not (match := re.fullmatch(r"(?:/org/bluez/)?hci(\d+)", adapter)):
         raise RssiNotAllowed(f"unexpected adapter name {adapter!r}")
-    return int(adapter[3:])
+    return int(match[1])
 
 
 def _open_hci(dev_id: int) -> socket.socket:

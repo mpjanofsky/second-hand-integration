@@ -338,3 +338,5 @@ def test_rssi_without_raw_hci_access(monkeypatch):
     with pytest.raises(bluez.RssiNotAllowed):
         asyncio.run(bluez.read_rssi("hci0", "AA:BB:CC:DD:EE:01"))
     assert asyncio.run(bluez.rssi_allowed("wlan0")) is False
+    assert bluez._hci_dev_id("/org/bluez/hci1") == 1
+    assert bluez._hci_dev_id("hci0") == 0
