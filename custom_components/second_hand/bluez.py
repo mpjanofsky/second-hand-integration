@@ -20,6 +20,7 @@ import logging
 import os
 import socket
 import struct
+import time
 from typing import Any
 
 from dbus_fast import BusType, DBusError, Message, MessageType, Variant
@@ -103,35 +104,78 @@ async def open_rfcomm(address: str, adapter_address: str | None = None) -> Rfcom
     return RfcommConnection(sock)
 
 
+class RssiNotAllowed(Exception):
+    """The raw HCI socket can't be used here (no CAP_NET_RAW, or no HCI sockets at all)."""
+
+
+def _hci_dev_id(adapter: str) -> int:
+    if not adapter.startswith("hci") or not adapter[3:].isdigit():
+        raise RssiNotAllowed(f"unexpected adapter name {adapter!r}")
+    return int(adapter[3:])
+
+
+def _open_hci(dev_id: int) -> socket.socket:
+    if not hasattr(socket, "BTPROTO_HCI"):
+        raise RssiNotAllowed("no HCI sockets on this platform")
+    try:
+        sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)  # type: ignore[attr-defined]
+    except OSError as err:
+        raise RssiNotAllowed(str(err)) from err
+    try:
+        sock.bind((dev_id,))
+    except OSError as err:
+        sock.close()
+        if isinstance(err, PermissionError):
+            raise RssiNotAllowed(str(err)) from err
+        raise
+    return sock
+
+
+async def rssi_allowed(adapter: str) -> bool:
+    """Whether this process may open a raw HCI socket on the adapter (checked once at setup)."""
+
+    def probe() -> bool:
+        try:
+            _open_hci(_hci_dev_id(adapter)).close()
+        except (RssiNotAllowed, OSError) as err:
+            _LOGGER.debug("Signal strength isn't available on %s: %s", adapter, err)
+            return False
+        return True
+
+    return await asyncio.get_running_loop().run_in_executor(None, probe)
+
+
 async def read_rssi(adapter: str, address: str) -> int | None:
     """The live link's RSSI in dB, or None when there's no link to the clock.
 
     This is HCI Read RSSI on the connection, not BlueZ's Device1.RSSI (that is only set while searching).
     0 means inside the radio's ideal receive range; below 0 means weaker than that.
+    Raises RssiNotAllowed when raw HCI access is refused.
     """
-    if not hasattr(socket, "BTPROTO_HCI"):
-        return None
-    dev_id = int(adapter.rsplit("hci", 1)[1])
+    dev_id = _hci_dev_id(adapter)
     try:
         return await asyncio.get_running_loop().run_in_executor(None, _read_rssi, dev_id, address)
-    except OSError:  # no connection to the clock (ENOTCONN), or the adapter is gone
+    except PermissionError as err:
+        raise RssiNotAllowed(str(err)) from err
+    except OSError:  # no connection to the clock (ENOTCONN), a timeout, or the adapter is gone
         return None
 
 
 def _read_rssi(dev_id: int, address: str) -> int | None:
-    with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as sock:  # type: ignore[attr-defined]
-        sock.bind((dev_id,))
+    with _open_hci(dev_id) as sock:
         req = conn_info_request(address)
         fcntl.ioctl(sock, HCIGETCONNINFO, req)
         handle = struct.unpack_from("<H", req, 8)[0]
         # Only Command Complete events for Read RSSI (struct hci_filter: packet types, events, opcode).
         event_filter = struct.pack("<IIIH2x", 1 << HCI_EVENT_PKT, 1 << EVT_CMD_COMPLETE, 0, READ_RSSI)
         sock.setsockopt(socket.SOL_HCI, socket.HCI_FILTER, event_filter)  # type: ignore[attr-defined]
-        sock.settimeout(2.0)
+        deadline = time.monotonic() + 2.0
         sock.send(struct.pack("<BHBH", HCI_COMMAND_PKT, READ_RSSI, 2, handle))
-        while not is_rssi_reply(packet := sock.recv(260), handle):
-            pass
-        return None if packet[6] else struct.unpack_from("<b", packet, 9)[0]  # status 0 is success
+        while True:
+            sock.settimeout(max(deadline - time.monotonic(), 0.01))  # a timeout is an OSError: no reading
+            packet = sock.recv(260)
+            if is_rssi_reply(packet, handle):
+                return None if packet[6] else struct.unpack_from("<b", packet, 9)[0]  # status 0 is success
 
 
 def conn_info_request(address: str) -> bytearray:

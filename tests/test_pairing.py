@@ -226,10 +226,14 @@ async def test_paired_clock_end_to_end(hass: HomeAssistant, monkeypatch: pytest.
         assert (adapter, address) == (ADAPTER, CLOCK)
         return -38
 
+    async def rssi_allowed(adapter: str) -> bool:
+        return True
+
     with (
         patch("custom_components.second_hand.bluez.BlueZ", FakeBlueZ),
         patch("custom_components.second_hand.bluez.open_rfcomm", open_rfcomm),
         patch("custom_components.second_hand.bluez.read_rssi", read_rssi),
+        patch("custom_components.second_hand.bluez.rssi_allowed", rssi_allowed),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -315,3 +319,22 @@ def test_read_rssi_request_and_reply():
     assert not is_rssi_reply(reply, 0x000D)  # another connection
     assert not is_rssi_reply(bytes([0x04, 0x0E, 0x07, 0x01, 0x06, 0x14, 0x00, 0x0C, 0x00, 0xDA]), 0x000C)  # another command
     assert not is_rssi_reply(reply[:9], 0x000C)
+
+
+def test_rssi_without_raw_hci_access(monkeypatch):
+    import asyncio
+
+    from custom_components.second_hand import bluez
+
+    class RefusingSocket:
+        BTPROTO_HCI, AF_BLUETOOTH, SOCK_RAW = 1, 31, 3
+
+        @staticmethod
+        def socket(*args):
+            raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(bluez, "socket", RefusingSocket)
+    assert asyncio.run(bluez.rssi_allowed("hci0")) is False
+    with pytest.raises(bluez.RssiNotAllowed):
+        asyncio.run(bluez.read_rssi("hci0", "AA:BB:CC:DD:EE:01"))
+    assert asyncio.run(bluez.rssi_allowed("wlan0")) is False

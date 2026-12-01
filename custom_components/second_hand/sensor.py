@@ -5,6 +5,7 @@ Also Signal strength: the live Bluetooth link's RSSI, for a paired clock."""
 from __future__ import annotations
 
 from datetime import timedelta
+import logging
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
@@ -17,6 +18,8 @@ from . import EchoWallClockConfigEntry
 from .const import CONF_ADAPTER, CONF_ADDRESS
 from .entity import ClockEntity
 
+_LOGGER = logging.getLogger(__name__)
+
 FORMAT_VERSION = 1
 SCAN_INTERVAL = timedelta(seconds=60)
 """How often Signal strength reads the link's RSSI. The Timers sensor doesn't poll."""
@@ -27,7 +30,11 @@ async def async_setup_entry(
 ) -> None:
     entities: list[SensorEntity] = [TimersSensor(entry)]
     if entry.runtime_data.has_link:
-        entities.append(SignalSensor(entry))
+        from .bluez import rssi_allowed  # Linux only
+
+        # Reading the link's RSSI needs a raw HCI socket (CAP_NET_RAW). Without it there's no sensor at all.
+        if await rssi_allowed(entry.data[CONF_ADAPTER]):
+            entities.append(SignalSensor(entry))
     async_add_entities(entities)
 
 
@@ -74,15 +81,24 @@ class SignalSensor(ClockEntity, SensorEntity):
         super().__init__(entry, "signal_strength")
         self._adapter: str = entry.data[CONF_ADAPTER]
         self._address: str = entry.data[CONF_ADDRESS]
+        self._refused = False
 
     @property
     def available(self) -> bool:
-        return self._controller.connected
+        return self._controller.connected and not self._refused
 
     async def async_update(self) -> None:
-        from .bluez import read_rssi  # Linux only
+        from .bluez import RssiNotAllowed, read_rssi  # Linux only
 
-        self._attr_native_value = await read_rssi(self._adapter, self._address) if self._controller.connected else None
+        if not self._controller.connected or self._refused:
+            self._attr_native_value = None
+            return
+        try:
+            self._attr_native_value = await read_rssi(self._adapter, self._address)
+        except RssiNotAllowed as err:  # allowed at setup, refused now: stop asking
+            _LOGGER.info("Signal strength is unavailable: %s", err)
+            self._refused = True
+            self._attr_native_value = None
 
     def _updated(self) -> None:
         if not self._controller.connected:
