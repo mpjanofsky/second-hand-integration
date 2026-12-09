@@ -32,16 +32,17 @@
       },
       "timers": {
         "title": "Which timers should this clock show?",
-        "description": "Select the voice assistants, timer helpers and timer sensors you want to show on this clock. Timer sensors are timestamp sensors from other integrations, such as the Next timer sensor Alexa Media Player makes for each Echo.",
+        "description": "Select the voice satellites, timer helpers, or timer sensors that you want to show on this clock. Timer sensors count down to the time listed.",
         "data": {
-          "assist_devices": "Voice assistants",
+          "timer_lists": "Voice satellite timer lists",
+          "assist_devices": "Voice satellites",
           "helpers": "Timer helpers",
-          "timer_sensors": "Timer sensors (for example Alexa)"
+          "timer_sensors": "Timer sensors"
         }
       }
     },
     "error": {
-      "nothing_picked": "Pick at least one voice assistant, timer helper or timer sensor.",
+      "nothing_picked": "Pick at least one voice satellite, timer list, timer helper or timer sensor.",
       "not_found": "No clock in pairing mode was found. Check that its light pulses orange and that it's within range of this Home Assistant's Bluetooth adapter, then try again.",
       "pair_failed": "Pairing didn't work. Put the clock back in pairing mode, move it closer to the adapter, and try again."
     },
@@ -58,16 +59,17 @@
     "step": {
       "init": {
         "title": "Which timers should this clock show?",
-        "description": "Select the voice assistants, timer helpers and timer sensors you want to show on this clock. Timer sensors are timestamp sensors from other integrations, such as the Next timer sensor Alexa Media Player makes for each Echo.",
+        "description": "Select the voice satellites, timer helpers, or timer sensors that you want to show on this clock. Timer sensors count down to the time listed.",
         "data": {
-          "assist_devices": "Voice assistants",
+          "timer_lists": "Voice satellite timer lists",
+          "assist_devices": "Voice satellites",
           "helpers": "Timer helpers",
-          "timer_sensors": "Timer sensors (for example Alexa)"
+          "timer_sensors": "Timer sensors"
         }
       }
     },
     "error": {
-      "nothing_picked": "Pick at least one voice assistant, timer helper or timer sensor."
+      "nothing_picked": "Pick at least one voice satellite, timer list, timer helper or timer sensor."
     }
   },
   "entity": {

@@ -29,13 +29,14 @@ from .const import (
     CONF_ASSIST_DEVICES,
     CONF_HELPERS,
     CONF_SENSORS,
+    CONF_TIMER_LISTS,
     ALLOW_TIMERS_ONLY,
     CONF_TIMERS_ONLY,
     DOMAIN,
     PAIR_SECONDS,
     SEARCH_SECONDS,
 )
-from .sources import timer_devices
+from .sources import timer_devices, timer_lists_supported
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,11 +51,18 @@ def _timer_schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
         device = registry.async_get(device_id)
         label = (device.name_by_user or device.name) if device else None
         options.append(SelectOptionDict(value=device_id, label=label or device_id))
+    fields: dict[Any, Any] = {}
+    if timer_lists_supported(hass) or current.get(CONF_TIMER_LISTS):
+        fields[vol.Optional(CONF_TIMER_LISTS, default=current.get(CONF_TIMER_LISTS, []))] = EntitySelector(
+            EntitySelectorConfig(domain="timer_list", multiple=True)
+        )
+    if options:  # an empty list would show a bare heading
+        fields[vol.Optional(CONF_ASSIST_DEVICES, default=current.get(CONF_ASSIST_DEVICES, []))] = SelectSelector(
+            SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
+        )
     return vol.Schema(
         {
-            vol.Optional(CONF_ASSIST_DEVICES, default=current.get(CONF_ASSIST_DEVICES, [])): SelectSelector(
-                SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
-            ),
+            **fields,
             vol.Optional(CONF_HELPERS, default=current.get(CONF_HELPERS, [])): EntitySelector(
                 EntitySelectorConfig(domain="timer", multiple=True)
             ),
@@ -66,7 +74,9 @@ def _timer_schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
 
 
 def _picked_something(user_input: dict[str, Any]) -> bool:
-    return bool(user_input.get(CONF_ASSIST_DEVICES) or user_input.get(CONF_HELPERS) or user_input.get(CONF_SENSORS))
+    return any(
+        user_input.get(key) for key in (CONF_ASSIST_DEVICES, CONF_TIMER_LISTS, CONF_HELPERS, CONF_SENSORS)
+    )
 
 
 async def _bluetooth_adapters() -> dict[str, str] | None:

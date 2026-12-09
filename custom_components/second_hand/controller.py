@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, ISSUE_ASSIST_UNSUPPORTED, POLL_SECONDS
 from .reconcile import ClockTimer, Command, Reconciler
-from .sources import AssistTimers, HelperTimers, SensorTimers
+from .sources import AssistTimers, HelperTimers, SensorTimers, TimerListTimers
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,12 +43,14 @@ class ClockController:
         helpers: list[str],
         link: ClockLink | None = None,
         sensors: list[str] | None = None,
+        timer_lists: list[str] | None = None,
     ) -> None:
         self.hass = hass
         self._reconciler = Reconciler(dt_util.get_default_time_zone())
         self._assist = AssistTimers(hass, assist_devices, self._changed, self._finished)
         self._helpers = HelperTimers(hass, helpers, self._changed, self._finished)
         self._sensors = SensorTimers(hass, sensors or [], self._changed, self._finished)
+        self._timer_lists = TimerListTimers(hass, timer_lists or [], self._changed, self._finished)
         self._link = link
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -85,14 +87,22 @@ class ClockController:
             self._link.start(self._link_up, self._link_down)
 
     @callback
-    def update_sources(self, assist_devices: list[str], helpers: list[str], sensors: list[str] | None = None) -> None:
+    def update_sources(
+        self,
+        assist_devices: list[str],
+        helpers: list[str],
+        sensors: list[str] | None = None,
+        timer_lists: list[str] | None = None,
+    ) -> None:
         """Change which timers are shown without touching the link to the clock."""
         self._assist.stop()
         self._helpers.stop()
         self._sensors.stop()
+        self._timer_lists.stop()
         self._assist = AssistTimers(self.hass, assist_devices, self._changed, self._finished)
         self._helpers = HelperTimers(self.hass, helpers, self._changed, self._finished)
         self._sensors = SensorTimers(self.hass, sensors or [], self._changed, self._finished)
+        self._timer_lists = TimerListTimers(self.hass, timer_lists or [], self._changed, self._finished)
         self._start_sources()
         self._refresh(dt_util.utcnow())
 
@@ -111,11 +121,13 @@ class ClockController:
             )
         self._helpers.start()
         self._sensors.start()
+        self._timer_lists.start()
 
     async def async_stop(self) -> None:
         self._assist.stop()
         self._helpers.stop()
         self._sensors.stop()
+        self._timer_lists.stop()
         while self._unsubs:
             self._unsubs.pop()()
         self._cancel_tick()
@@ -166,7 +178,12 @@ class ClockController:
             self._notify()
 
     def _snapshot(self, now: datetime) -> dict[str, ClockTimer]:
-        return {**self._assist.snapshot(now), **self._helpers.snapshot(now), **self._sensors.snapshot(now)}
+        return {
+            **self._assist.snapshot(now),
+            **self._timer_lists.snapshot(now),
+            **self._helpers.snapshot(now),
+            **self._sensors.snapshot(now),
+        }
 
     # ------------------------------------------------------------ link
 

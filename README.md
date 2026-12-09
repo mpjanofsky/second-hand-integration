@@ -18,7 +18,7 @@ See what the clock shows without owning one: [try the clock simulator](https://m
 
 ## ✨ Features
 
-⏲️ **Voice timers on the clock:** timers you start with a voice assistant (Assist) show on the clock. Pause, resume, add time or cancel and the clock follows.
+⏲️ **Voice timers on the clock:** timers you start with a voice assistant (Assist) show on the clock, including satellites that use timer list entities (Home Assistant 2026.12 and newer). Pause, resume, add time or cancel and the clock follows.
 
 🧰 **Timer helpers too:** Home Assistant `timer.*` helpers show on the clock, so an automation can put a countdown on your wall.
 
@@ -32,14 +32,13 @@ See what the clock shows without owning one: [try the clock simulator](https://m
 
 🔒 **Local:** Second Hand needs no account and no cloud, and changes nothing on the clock. It reads timers from Home Assistant and talks to the clock over Bluetooth.
 
-You choose which voice assistants, timer helpers and timer sensors each clock shows. Nothing is shown by default.
+You choose which voice satellites, timer helpers and timer sensors each clock shows. Nothing is shown by default.
 
 ## 📱 Requirements
 
 | | |
 |---|---|
 | **You need** | An Echo Wall Clock (the Mickey Mouse Edition works too, confirmed by a user), Home Assistant 2026.10.0 or newer, and a Bluetooth adapter on the Home Assistant host that supports Bluetooth Classic, within about 10 m of the clock. |
-| **Tested on** | Home Assistant Container 2026.10.1 on a Raspberry Pi 3B with its built-in Bluetooth, one Echo Wall Clock, and a Kiosk Satellite voice satellite. |
 | **Not tested yet** | Home Assistant OS and Supervised installs, more than one voice satellite, and runs of a day or more. |
 | **Won't work** | A host with no Bluetooth (most NAS boxes, for example Synology), or too far from the clock. Bluetooth proxies (ESPHome, Shelly) can't help: they only do Bluetooth Low Energy and the clock only speaks Bluetooth Classic. |
 
@@ -67,9 +66,9 @@ On Home Assistant 2026.10, use HACS:
 2. Name it, then choose your Bluetooth adapter if you have more than one.
 3. Press and hold the blue pairing button on the back of the clock (up to 10 seconds) until the light on the front pulses orange. That is pairing mode. Keep it pulsing, then select **Submit**.
 4. Second Hand looks for the clock for up to 30 seconds. When it finds it, it asks you to confirm before pairing.
-5. Pick the voice assistants, timer helpers and timer sensors this clock should show. For Alexa timers, pick each Echo's `sensor.<echo>_next_timer`.
+5. Pick the voice satellites, timer helpers and timer sensors this clock should show. A voice satellite that has a `timer_list` entity (Home Assistant 2026.12 and newer) goes under Voice satellite timer lists. For Alexa timers, pick each Echo's `sensor.<echo>_next_timer`.
 
-<p align="center"><img src="https://raw.githubusercontent.com/mpjanofsky/second-hand-integration/main/docs/screenshots/pairing-mode.png" alt="The pairing mode screen: press and hold the blue pairing button until the light pulses orange" width="400">&nbsp;<img src="https://raw.githubusercontent.com/mpjanofsky/second-hand-integration/main/docs/screenshots/pick-timers.png" alt="The screen where you pick which voice assistants and timer helpers the clock shows" width="400"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mpjanofsky/second-hand-integration/main/docs/screenshots/pairing-mode.png" alt="The pairing mode screen: press and hold the blue pairing button until the light pulses orange" width="400">&nbsp;<img src="https://raw.githubusercontent.com/mpjanofsky/second-hand-integration/main/docs/screenshots/pick-timers.png" alt="The screen where you pick which voice satellites, timer helpers and timer sensors the clock shows" width="400"></p>
 
 Pairing can take a minute or two the first time: the first connection right after pairing often fails and Second Hand keeps trying on its own. To change the choices later, open **Settings > Devices & services > Second Hand** and choose **Configure**. The clock keeps its connection while you do.
 
@@ -95,7 +94,7 @@ Everything stays in your Home Assistant. Second Hand reads your timers and talks
 | **No clock in pairing mode was found** | Hold the blue pairing button until the light pulses orange, stay within about 10 m, and try again. |
 | **Connected is off** | Check the clock has batteries and nothing else has taken the pairing. After pairing, the first connection can take a few minutes. |
 | The clock is stuck or won't connect | Take a battery out for about 10 seconds, put it back, put the clock in pairing mode again and pair from Home Assistant. |
-| The clock stays blank | Check that the voice assistant, helper or timer sensor that has your timer is picked in the integration's options. |
+| The clock stays blank | Check that the voice satellite, helper or timer sensor that has your timer is picked in the integration's options. |
 | An Alexa timer shows late or stays after it's cancelled | Second Hand only sees what Alexa Media Player reports. With its push connection working, changes arrive within seconds; without it they wait for its next poll, a minute or more. |
 
 ## 🙏 Credits

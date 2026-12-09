@@ -1,4 +1,4 @@
-"""Where timers come from: Assist (voice satellite) timers, timer helpers and timer sensors from other integrations.
+"""Where timers come from: Assist (voice satellite) timers, timer lists, timer helpers and timer sensors from other integrations.
 
 Each source reports the timers the user picked for a clock as ClockTimers, and calls back when they change
 or finish. Keys are unique across sources and stable for the life of a timer, so a timer keeps its clock token
@@ -10,17 +10,23 @@ bus events, and has no "list all timers" call. So this module reads `timers` and
 the dict for a subclass that wraps every handler set into it, calls the satellite's original handler first,
 then tells us. Everything that touches those internals is in this file and checked by `assist_supported()`;
 if HA changes them, the Assist source stays off and a repair issue says why, and nothing else breaks.
+
+From HA 2026.12 a voice device that has a `timer_list` entity (ESPHome satellites first) keeps its timers there
+instead of in the TimerManager, so Assist timers never show them. `TimerListTimers` reads those entities through
+their public API; it needs no import from `timer_list`, so it works (and stays off) on older HA.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from functools import partial
 import json
 import logging
 import time
 from typing import Any
 
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.util import dt as dt_util
@@ -33,6 +39,9 @@ _LOGGER = logging.getLogger(__name__)
 ASSIST_PREFIX = "assist:"
 HELPER_PREFIX = "helper:"
 SENSOR_PREFIX = "sensor:"
+TIMER_LIST_PREFIX = "timerlist:"
+
+TIMER_LIST_DOMAIN = "timer_list"
 
 TIMER_DATA = "intent.timer"  # homeassistant.components.intent.const.TIMER_DATA
 _TAP = f"{DOMAIN}_assist_tap"
@@ -182,6 +191,113 @@ class AssistTimers:
         if event_type == "finished":
             self._on_finished(ASSIST_PREFIX + timer.id)
         self._on_change()
+
+
+# ---------------------------------------------------------------- timer lists (public API, HA 2026.12+)
+
+
+def timer_lists_supported(hass: HomeAssistant) -> bool:
+    """True if this Home Assistant has the timer_list integration (2026.12 and later)."""
+    return TIMER_LIST_DOMAIN in hass.config.components
+
+
+def _timer_list_entity(hass: HomeAssistant, entity_id: str) -> Any | None:
+    """The live entity object, or None. Looked up each time: a reload of its integration replaces the object."""
+    component = hass.data.get(TIMER_LIST_DOMAIN)
+    get_entity = getattr(component, "get_entity", None)
+    return get_entity(entity_id) if callable(get_entity) else None
+
+
+class TimerListTimers:
+    """`timer_list.*` entities the user picked: where voice satellites keep timers from HA 2026.12.
+
+    Reads each entity's timers (active and paused ones; finished and cancelled are archived and skipped) and
+    subscribes to its events for the finish pulse. The entity's state is written on every change, so state
+    changes also trigger a re-read and, after a reload of its integration, a new subscription to the new object.
+    Timers live in memory there: a reload clears them, and the clock's copies go with them.
+    """
+
+    def __init__(self, hass: HomeAssistant, entity_ids: list[str], on_change: OnChange, on_finished: OnFinished) -> None:
+        self._hass = hass
+        self._entities = list(entity_ids)
+        self._on_change = on_change
+        self._on_finished = on_finished
+        self._unsubs: list[Callable[[], None]] = []
+        self._subscribed: dict[str, tuple[Any, Callable[[], None]]] = {}
+
+    def start(self) -> bool:
+        if not self._entities:
+            return True
+        self._unsubs.append(async_track_state_change_event(self._hass, self._entities, self._state_changed))
+        self._resubscribe()
+        return True
+
+    def stop(self) -> None:
+        while self._unsubs:
+            self._unsubs.pop()()
+        for _, unsub in self._subscribed.values():
+            unsub()
+        self._subscribed.clear()
+
+    def snapshot(self, now: datetime) -> dict[str, ClockTimer]:
+        out: dict[str, ClockTimer] = {}
+        for entity_id in self._entities:
+            entity = _timer_list_entity(self._hass, entity_id)
+            state = self._hass.states.get(entity_id)
+            if entity is None or state is None or state.state == STATE_UNAVAILABLE:
+                continue
+            try:
+                items = list(entity.timers)
+            except Exception:  # an entity that can't list its timers must not break the clock
+                _LOGGER.debug("Couldn't read the timers of %s", entity_id, exc_info=True)
+                continue
+            for item in items:
+                try:
+                    if (timer := _timer_list_item(entity_id, item)) is not None:
+                        out[timer.key] = timer
+                except (AttributeError, TypeError):
+                    _LOGGER.debug("Skipping a timer this version does not understand: %r", item)
+        return out
+
+    @callback
+    def _resubscribe(self) -> None:
+        """Follow the entity objects as they come and go."""
+        for entity_id in self._entities:
+            entity = _timer_list_entity(self._hass, entity_id)
+            current = self._subscribed.get(entity_id)
+            if current is not None and current[0] is entity:
+                continue
+            if current is not None:
+                current[1]()
+                del self._subscribed[entity_id]
+            if entity is not None and callable(getattr(entity, "async_subscribe_updates", None)):
+                self._subscribed[entity_id] = (
+                    entity,
+                    entity.async_subscribe_updates(partial(self._event, entity_id)),
+                )
+
+    @callback
+    def _state_changed(self, event: Event) -> None:
+        self._resubscribe()
+        self._on_change()
+
+    @callback
+    def _event(self, entity_id: str, event: Any) -> None:
+        item = getattr(event, "item", None)
+        if str(getattr(event, "event_type", "")) == "finished" and item is not None:
+            self._on_finished(f"{TIMER_LIST_PREFIX}{entity_id}:{item.timer_id}")
+        self._on_change()
+
+
+def _timer_list_item(entity_id: str, item: Any) -> ClockTimer | None:
+    status = str(getattr(item.status, "value", item.status))
+    key = f"{TIMER_LIST_PREFIX}{entity_id}:{item.timer_id}"
+    name = item.name or ""
+    if status == "paused":
+        return ClockTimer(key, None, name)
+    if status == "active" and item.finishes_at is not None:
+        return ClockTimer(key, dt_util.as_utc(item.finishes_at), name)
+    return None
 
 
 # ---------------------------------------------------------------- timer helpers (public API)
