@@ -279,6 +279,13 @@ def _close_fd(fd: int) -> None:
 # ---------------------------------------------------------------- BlueZ client
 
 
+def _describe(dev: dict[str, Variant]) -> str:
+    """One device as the search saw it: name (or none yet), Class of Device and signal, for the log."""
+    name = dev["Name"].value if "Name" in dev else "no name yet"
+    cod = f"class 0x{dev['Class'].value:06x}" if "Class" in dev else "no class (Low Energy?)"
+    return f"{name!r}, {cod}, RSSI {dev['RSSI'].value}"
+
+
 class BlueZ:
     """The calls this integration needs, as raw D-Bus messages (no introspection)."""
 
@@ -339,10 +346,14 @@ class BlueZ:
 
     async def find_clocks(self, adapter: str, seconds: float) -> dict[str, str]:
         """Search Bluetooth Classic for clocks in pairing mode. Address -> name."""
-        with contextlib.suppress(BlueZError):
+        try:
             await self._call(adapter, "org.bluez.Adapter1", "SetDiscoveryFilter", "a{sv}", [{"Transport": Variant("s", "bredr")}])
+        except BlueZError as err:
+            _LOGGER.debug("Couldn't limit the search on %s to Bluetooth Classic: %s", adapter, err)
         await self._call(adapter, "org.bluez.Adapter1", "StartDiscovery")
+        _LOGGER.debug("Searching for clocks on %s for up to %s s", adapter, seconds)
         found: dict[str, str] = {}
+        seen: dict[str, str] = {}  # address -> what we saw, for the log when no clock turns up
         try:
             loop = asyncio.get_running_loop()
             end = loop.time() + seconds
@@ -352,6 +363,8 @@ class BlueZ:
                     if not path.startswith(adapter + "/") or dev is None:
                         continue
                     name = dev.get("Name", Variant("s", "")).value
+                    if "RSSI" in dev:
+                        seen[dev["Address"].value] = _describe(dev)
                     if is_clock_name(name) and "RSSI" in dev:  # RSSI only while it is being seen now
                         found[dev["Address"].value] = name
                 if found:
@@ -360,6 +373,16 @@ class BlueZ:
         finally:
             with contextlib.suppress(BlueZError):
                 await self._call(adapter, "org.bluez.Adapter1", "StopDiscovery")
+        if found:
+            _LOGGER.debug("Found %s", found)
+        else:
+            _LOGGER.warning(
+                "No clock in pairing mode found on %s in %s s. The adapter saw %d device(s)%s",
+                adapter,
+                seconds,
+                len(seen),
+                "".join(f"\n  {a}: {d}" for a, d in sorted(seen.items())) if seen else " (none: it may not search Bluetooth Classic)",
+            )
         return found
 
     # ------------------------------------------------------------ changes
