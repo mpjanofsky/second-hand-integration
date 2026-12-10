@@ -9,13 +9,35 @@ from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import CONF_ADAPTER, CONF_ADDRESS, CONF_ASSIST_DEVICES, CONF_HELPERS, CONF_SENSORS, CONF_TIMER_LISTS
 from .controller import ClockController
+from .sources import timer_list_entities_by_device
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
 
 type EchoWallClockConfigEntry = ConfigEntry[ClockController]
 
 
+def _move_satellites_to_timer_lists(hass: HomeAssistant, entry: EchoWallClockConfigEntry) -> None:
+    """From HA 2026.12 a satellite with a timer list keeps its timers there: pick the list instead of the device."""
+    devices = list(entry.options.get(CONF_ASSIST_DEVICES, []))
+    on_lists = timer_list_entities_by_device(hass)
+    moved = [d for d in devices if d in on_lists]
+    if not moved:
+        return
+    lists = list(entry.options.get(CONF_TIMER_LISTS, []))
+    for device_id in moved:
+        lists.extend(e for e in on_lists[device_id] if e not in lists)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_ASSIST_DEVICES: [d for d in devices if d not in moved],
+            CONF_TIMER_LISTS: lists,
+        },
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: EchoWallClockConfigEntry) -> bool:
+    _move_satellites_to_timer_lists(hass, entry)
     controller = ClockController(
         hass,
         list(entry.options.get(CONF_ASSIST_DEVICES, [])),

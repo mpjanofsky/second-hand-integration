@@ -36,7 +36,7 @@ from .const import (
     PAIR_SECONDS,
     SEARCH_SECONDS,
 )
-from .sources import timer_devices, timer_lists_supported
+from .sources import timer_devices, timer_list_entities_by_device, timer_lists_supported
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +45,12 @@ DEFAULT_NAME = "Echo Wall Clock"
 
 def _timer_schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
     registry = dr.async_get(hass)
-    device_ids = list(dict.fromkeys([*timer_devices(hass), *current.get(CONF_ASSIST_DEVICES, [])]))
+    on_lists = timer_list_entities_by_device(hass)  # these satellites show under "timer lists" only
+    device_ids = [
+        d
+        for d in dict.fromkeys([*timer_devices(hass), *current.get(CONF_ASSIST_DEVICES, [])])
+        if d not in on_lists
+    ]
     options = []
     for device_id in device_ids:
         device = registry.async_get(device_id)
@@ -58,7 +63,7 @@ def _timer_schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
         )
     if options:  # an empty list would show a bare heading
         fields[vol.Optional(CONF_ASSIST_DEVICES, default=current.get(CONF_ASSIST_DEVICES, []))] = SelectSelector(
-            SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
+            SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.DROPDOWN)
         )
     return vol.Schema(
         {

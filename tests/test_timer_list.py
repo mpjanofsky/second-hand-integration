@@ -246,3 +246,39 @@ async def test_picker_hides_the_satellite_field_when_there_are_none(hass: HomeAs
 def test_a_timer_list_alone_is_enough() -> None:
     assert _picked_something({CONF_TIMER_LISTS: ["timer_list.kitchen"]})
     assert not _picked_something({CONF_TIMER_LISTS: []})
+
+
+def _device_with_timer_list(hass: HomeAssistant, name: str) -> tuple[str, str]:
+    """A device in the registry that owns a timer_list entity, like an ESPHome satellite on HA 2026.12."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+
+    host = MockConfigEntry(domain="test")
+    host.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=host.entry_id, identifiers={("test", name)}, name=name)
+    entity = er.async_get(hass).async_get_or_create("timer_list", "test", name, device_id=device.id, config_entry=host)
+    return device.id, entity.entity_id
+
+
+async def test_picker_leaves_out_satellites_that_have_a_timer_list(hass: HomeAssistant) -> None:
+    on_list, _ = _device_with_timer_list(hass, "echo_muse")
+    schema = _timer_schema(hass, {CONF_ASSIST_DEVICES: [on_list]})
+    # The only satellite is on a timer list, so the satellite field is hidden entirely.
+    assert CONF_ASSIST_DEVICES not in [str(k) for k in schema.schema]
+
+
+async def test_old_satellite_picks_move_to_their_timer_lists(hass: HomeAssistant) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.second_hand import _move_satellites_to_timer_lists
+    from custom_components.second_hand.const import DOMAIN
+
+    on_list, list_id = _device_with_timer_list(hass, "echo_muse")
+    entry = MockConfigEntry(domain=DOMAIN, options={CONF_ASSIST_DEVICES: [on_list, "phone"], CONF_TIMER_LISTS: ["timer_list.other"]})
+    entry.add_to_hass(hass)
+    _move_satellites_to_timer_lists(hass, entry)
+    assert entry.options[CONF_ASSIST_DEVICES] == ["phone"]
+    assert entry.options[CONF_TIMER_LISTS] == ["timer_list.other", list_id]
+    _move_satellites_to_timer_lists(hass, entry)  # second run changes nothing
+    assert entry.options[CONF_TIMER_LISTS] == ["timer_list.other", list_id]

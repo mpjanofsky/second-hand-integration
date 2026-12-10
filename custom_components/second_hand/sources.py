@@ -28,6 +28,7 @@ from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
@@ -74,6 +75,15 @@ def timer_devices(hass: HomeAssistant) -> list[str]:
     if not assist_supported(hass):
         return []
     return list(tm.handlers)
+
+
+def timer_list_entities_by_device(hass: HomeAssistant) -> dict[str, list[str]]:
+    """`timer_list` entity ids per device id. A device with one keeps its timers there, not in the TimerManager."""
+    out: dict[str, list[str]] = {}
+    for entry in er.async_get(hass).entities.values():
+        if entry.domain == TIMER_LIST_DOMAIN and entry.device_id:
+            out.setdefault(entry.device_id, []).append(entry.entity_id)
+    return out
 
 
 class _Tap:
