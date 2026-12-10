@@ -1,8 +1,10 @@
 {
   "domain": "second_hand",
   "name": "Second Hand",
+  "categories": ["ai_voice.voice_assistants"],
   "codeowners": ["@mpjanofsky"],
   "config_flow": true,
+  "connectivity": ["bluetooth"],
   "dependencies": [
     "intent"
   ],
